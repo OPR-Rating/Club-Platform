@@ -2407,7 +2407,7 @@ async function mkEventChanged(){
       b.disabled = locked ? !t : false; b.style.opacity=(locked&&!t)?'.35':''; });
     if(locked && val){ mkSetFormat(val); }
   };
-  if(!ev || ev==='Social' || ev==='Ladder Match'){
+  if(!ev || ev==='Social' || ev==='Competitive' || ev==='Ladder Match'){
     setCatLocked(false); setFmtLocked(false); mkReady(); return;
   }
   try{
@@ -2459,7 +2459,7 @@ async function mkFillEvent(){
     const data = await sbGet(`tournaments?select=name,active,archived&active=eq.true&archived=eq.false&club_id=eq.${CLUB_ID}&order=id.desc`);
     (data||[]).forEach(t=>{ const o=document.createElement('option'); o.value=t.name; o.textContent=t.name; sel.appendChild(o); });
   }catch(e){}
-  ['Social','Ladder Match'].forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o); });
+  ['Social','Competitive','Ladder Match'].forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=({Social:'Social - rating counts one third',Competitive:'Competitive - rating counts in full'})[v]||v; sel.appendChild(o); });
   sel.value='Social';
   mkEventChanged();   // apply lock state for the initial selection
 }
@@ -3784,7 +3784,7 @@ const CLUB_NAME = _club.name;  // shown in the logo as "OPR · <name>"
     link.setAttribute('href', href);
   }catch(e){ /* install stays on the static manifest — no functional impact */ }
 })();
-const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT4 booking test b82 (nat3 n375) (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
+const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT4 booking test b84 (nat3 n375) (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
 // Explanation shown above the individual ladder. Open on load so it's read; collapsible
 // (state kept for the session) and scrolls away. Mechanics only — no outcome framing, so
 // members aren't nudged away from playing stronger opponents. Every clause maps to a real
@@ -5017,8 +5017,12 @@ async function loadActiveTournaments(){
   }catch(e){ /* if the fetch fails, we still add Social below */ }
   // Always add Social at the BOTTOM, after any tournaments
   const s=document.createElement('option');
-  s.value='Social'; s.textContent='Social';
+  s.value='Social'; s.textContent='Social - rating counts one third';   /* b84 (Andre, 30 Nov): the words say what the choice does; the saved value is unchanged */
   sel.appendChild(s);
+  /* b83: Competitive — not a tournament, rated in full */
+  const cp=document.createElement('option');
+  cp.value='Competitive'; cp.textContent='Competitive - rating counts in full';
+  sel.appendChild(cp);
   // Ladder Match option (feeds the Good 'ol Club Ladder)
   const lm=document.createElement('option');
   lm.value='Ladder Match'; lm.textContent='Ladder Match';
@@ -5033,7 +5037,7 @@ async function loadActiveTournaments(){
     const ev=(sel.value||'').trim();
     const ALL=[["Men's","Men's"],["Ladies","Ladies"],["Mixed","Mixed"],["All Sorts","All Sorts"]];
     let allowed=ALL.map(a=>a[0]);
-    if(ev && ev!=='Social' && ev!=='Ladder Match'){
+    if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
       try{
         const trow=await sbGet(`tournaments?select=type,divisions,caps&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
         if(trow && trow.length){
@@ -5207,7 +5211,7 @@ function renderRecentList(){
   document.getElementById('homeRecentList').innerHTML=recentMatchesData.map((m,idx)=>{
     const ev=(m.event||'').trim();
     const isLadder = ev.toLowerCase()==='ladder match';
-    const isTour = ev!=='' && ev.toLowerCase()!=='social' && !isLadder;
+    const isTour = ev!=='' && ev.toLowerCase()!=='social' && ev.toLowerCase()!=='competitive' && !isLadder;
     const tag = isLadder
       ? '<span style="background:#c4e000;color:#2a3000;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;">L</span>'
       : isTour
@@ -5303,7 +5307,7 @@ async function step1Next(){
   }
   // For an INTERNAL tournament, that division's draw must exist before results can be entered
   // (mirrors the ladder guard). External tournaments and Social are unaffected.
-  if(event && event!=='Social' && event!=='Ladder Match'){
+  if(event && event!=='Social' && event!=='Competitive' && event!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=type&name=eq.${encodeURIComponent(event)}&club_id=eq.${CLUB_ID}&limit=1`);
       const isInternal = trow && trow.length && trow[0].type==='internal';
@@ -5497,7 +5501,7 @@ async function umpireFromEntry(){
   // per-game head-start to the umpire — so the scoreboard starts at e.g. −15 / +30.
   MK._pendingHc = null;
   const ev=(entryData.event||'').trim();
-  if(ev && ev!=='Social' && ev!=='Ladder Match'){
+  if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=handicap&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
       if(trow && trow[0] && trow[0].handicap){
@@ -5689,7 +5693,7 @@ async function _submitMatchInner(){
   // (e.g. "Men's Singles"); doubles divisions do not ("Men's","Mixed","All Sorts").
   // This match must target a division the tournament actually runs, of the matching format.
   // Social and Ladder Match are unaffected (Ladder handles singles via singles ladders).
-  if(entryData.event && entryData.event!=='Social' && entryData.event!=='Ladder Match'){
+  if(entryData.event && entryData.event!=='Social' && entryData.event!=='Competitive' && entryData.event!=='Ladder Match'){
     let liveDivs=[];
     try{
       const trow = await sbGet(`tournaments?select=divisions&name=eq.${encodeURIComponent(entryData.event)}&club_id=eq.${CLUB_ID}&limit=1`);
@@ -5786,7 +5790,7 @@ async function _submitMatchInner(){
   // Duplicate-result guard for INTERNAL tournaments: if a fixture for these two
   // teams already has a score, warn and let the admin choose to proceed.
   const ev=(entryData.event||'').trim();
-  if(ev && ev!=='Social' && ev!=='Ladder Match'){
+  if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=type&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
       if(trow && trow.length && trow[0].type==='internal'){
@@ -5821,7 +5825,7 @@ async function _submitMatchInner(){
   // result will land cleanly on one fixture. Uses the same pure name-count rule as the
   // server. If it's ambiguous (fits 2+ open fixtures) or matches nothing, ask FIRST —
   // so nothing is written unless the operator confirms.
-  if(ev && ev!=='Social' && ev!=='Ladder Match'){
+  if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=type&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
       if(trow && trow.length && trow[0].type==='internal'){
@@ -6021,7 +6025,7 @@ async function doSubmit(btn){
     // tournament path (record_fixture_result), so the user enters it in the familiar place
     // and the separation is invisible. No change to submit_match / recompute / the engine.
     const _evName = (entryData.event||'').trim();
-    if(_evName && _evName!=='Social' && _evName!=='Ladder Match'){
+    if(_evName && _evName!=='Social' && _evName!=='Competitive' && _evName!=='Ladder Match'){
       let _isHc = false;
       try{
         const hrow = await sbGet(`tournaments?select=handicap&club_id=eq.${CLUB_ID}&name=eq.${encodeURIComponent(_evName)}&limit=1`);
@@ -6106,7 +6110,7 @@ async function doSubmit(btn){
     // bracket boxes or here. This mirrors what the bracket-box entry path does, so both
     // entry methods complete the rounds identically (no PIN-in-memory dependency).
     const _ev=(entryData.event||'').trim();
-    if(_ev && _ev!=='Social' && _ev!=='Ladder Match' && result.fixture!=='nomatch'){
+    if(_ev && _ev!=='Social' && _ev!=='Competitive' && _ev!=='Ladder Match' && result.fixture!=='nomatch'){
       try{
         const _div = entryData.type + (entryData.format==='singles' ? ' Singles' : '');
         // SPEED (aligned): fire-and-forget — submit_match already fires the same advance
@@ -10745,10 +10749,17 @@ async function clRemove(id, label){
      event is S in grey. The expander is plat's too: set scores split on COMMAS and shown as 6/3, with
      "Game scores not recorded for this match" when there are none, then Sets and Games beneath. display_t1
      and display_t2 are used when present, which is how handicap matches show their adjusted line-up. */
+  /* b83: socials played on or after this day count a third (the server's SOCIAL_FROM — keep the two the same) */
+  W.__nhSocialFrom="2026-12-01";
+  W.__nhIsSocial=function(m){ var e=String((m&&m.event)||"").trim().toLowerCase(); return e==="" || e==="social"; };
+  W.__nhSocialThird=function(m){ return W.__nhIsSocial(m) && String((m&&m.match_date)||"")>=W.__nhSocialFrom; };
   function nhTypeTag(m){
     var ev=String(m.event||"").trim(), low=ev.toLowerCase();
     var isLadder=(low==="ladder match");
-    var isTour=(ev!=="" && low!=="social" && !isLadder);
+    var isComp=(low==="competitive");
+    var isTour=(ev!=="" && low!=="social" && !isLadder && !isComp);
+    if(isComp) return '<span style="background:#241d33;color:#fff;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">C</span>';
+    if(!isLadder && !isTour && W.__nhSocialThird(m)) return '<span style="background:#ccc;color:#333;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;white-space:nowrap">Social · ⅓</span>';
     if(isLadder) return '<span style="background:#d4f425;color:#2a3000;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">L</span>';
     if(isTour)   return '<span style="background:#6c3483;color:#fff;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">T</span>';
     return '<span style="background:#ccc;color:#333;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">S</span>';
@@ -12982,6 +12993,7 @@ W.mePair=function(name,col){
            ratings on the day right. Only the member's own matches are recorded below. */
         var La = w6040(rt(t1[0]), rt(t1[1])), Mb = w6040(rt(t2[0]), rt(t2[1]));
         var d = move(La, Mb, Number(m.t1_sets)||0, Number(m.t2_sets)||0, Number(m.t1_games)||0, Number(m.t2_games)||0);
+        if(W.__nhSocialThird && W.__nhSocialThird(m)) d = d/3;   /* b83: as the engine weights it */
         var got = Math.max(0.05, Math.min(0.95,
               (ts ? mySets/ts : 0.5)*0.6 + (tg ? myGames/tg : 0.5)*0.4));
         var us=0, them=0, exp=0, gap=0, band="even";
@@ -13974,7 +13986,7 @@ W.nhOpenPair=function(name){
     setInterval(leapBrk, 900);
     W.__nhTsBuild=build;   /* for the test */
   })();
-  window.__nhBkAnon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqbWJudmlrcmRnbm9tamh0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzOTE0MzEsImV4cCI6MjEwMDk2NzQzMX0.vR8xlVFjV6jXW-pAclGjM74HqmWSKVpsacFjM-dCIJI"; window.__nhBkBuild="nat4 b82";
+  window.__nhBkAnon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqbWJudmlrcmRnbm9tamh0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzOTE0MzEsImV4cCI6MjEwMDk2NzQzMX0.vR8xlVFjV6jXW-pAclGjM74HqmWSKVpsacFjM-dCIJI"; window.__nhBkBuild="nat4 b84";
   /* ===================================================================================================
      COURT BOOKING (nat4 test copy, Manzini pilot, Andre 26 Oct). Started ONLY from the player's own My page: its
      "Court card" button becomes "Book a court", which asks "Where do you want to play?" — one tile per venue; a venue
@@ -19352,7 +19364,7 @@ W.nhOpenPair=function(name){
             var col=clubPal(c.id)[0];
             var side=function(a,b){ return esc([a,b].filter(function(x){ return x && String(x).trim().toLowerCase()!=="null"; }).join(" & ")); };
             var sets=String(m.set_scores||"").trim().split(/[\s,]+/).filter(Boolean);
-            var tourn=(m.event&&m.event!=="Social"&&m.event!=="Ladder Match");
+            var tourn=(m.event&&m.event!=="Social"&&m.event!=="Competitive"&&m.event!=="Ladder Match");
             var detail='<div class="plat-door-detail" style="display:none;border-top:1px solid #eee;margin-top:8px;padding-top:8px;text-align:center">'
               +(sets.length? sets.map(function(s){ return '<span style="display:inline-block;background:'+col+';color:#fff;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:800;margin:0 3px">'+esc(s.replace("-","/"))+'</span>'; }).join("") : '<span style="font-size:12px;color:#999">set scores not recorded</span>')
               +'<div style="font-size:11px;color:#7a6688;margin-top:6px">Sets: '+(m.t1_sets||0)+'-'+(m.t2_sets||0)+(m.t1_games!=null&&m.t2_games!=null?' \u00b7 Games: '+m.t1_games+'-'+m.t2_games:'')+(tourn?' \u00b7 '+esc(m.event):'')+'</div></div>';
@@ -21098,7 +21110,7 @@ W.nhOpenPair=function(name){
   /* the tournament's divisions decide the type list, exactly as on page one: one division -> chosen for you */
   function sessEventDivs(){
     var ev=(SESS.event||"").trim(); SESS.divs=null;
-    if(!ev||ev==="Social"||ev==="Ladder Match"){ if(SESS.typeLocked){ SESS.type=""; SESS.typeLocked=false; } renderMake(); return; }
+    if(!ev||ev==="Social"||ev==="Competitive"||ev==="Ladder Match"){ if(SESS.typeLocked){ SESS.type=""; SESS.typeLocked=false; } renderMake(); return; }
     fetch(SBR("plat_padel_tournaments?select=divisions&club_id=eq."+W.PLAT.cid+"&name=eq."+encodeURIComponent(ev)+"&limit=1")).then(function(r){return r.json();}).then(function(rows){
       var d=rows&&rows[0]&&rows[0].divisions; if(typeof d==="string"){ var s=d.trim(); if(s.charAt(0)==="["){ try{ d=JSON.parse(s); }catch(e){ d=s.split(","); } } else d=s.split(","); }
       d=Array.isArray(d)?d.map(function(x){return String(x).trim();}).filter(Boolean):[];
