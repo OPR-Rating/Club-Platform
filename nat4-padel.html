@@ -3784,7 +3784,7 @@ const CLUB_NAME = _club.name;  // shown in the logo as "OPR · <name>"
     link.setAttribute('href', href);
   }catch(e){ /* install stays on the static manifest — no functional impact */ }
 })();
-const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT4 booking test b89 (nat3 n375) (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
+const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT4 booking test b91 (nat3 n375) (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
 // Explanation shown above the individual ladder. Open on load so it's read; collapsible
 // (state kept for the session) and scrolls away. Mechanics only — no outcome framing, so
 // members aren't nudged away from playing stronger opponents. Every clause maps to a real
@@ -13986,7 +13986,7 @@ W.nhOpenPair=function(name){
     setInterval(leapBrk, 900);
     W.__nhTsBuild=build;   /* for the test */
   })();
-  window.__nhBkAnon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqbWJudmlrcmRnbm9tamh0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzOTE0MzEsImV4cCI6MjEwMDk2NzQzMX0.vR8xlVFjV6jXW-pAclGjM74HqmWSKVpsacFjM-dCIJI"; window.__nhBkBuild="nat4 b89";
+  window.__nhBkAnon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqbWJudmlrcmRnbm9tamh0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzOTE0MzEsImV4cCI6MjEwMDk2NzQzMX0.vR8xlVFjV6jXW-pAclGjM74HqmWSKVpsacFjM-dCIJI"; window.__nhBkBuild="nat4 b91";
   /* ===================================================================================================
      COURT BOOKING (nat4 test copy, Manzini pilot, Andre 26 Oct). Started ONLY from the player's own My page: its
      "Court card" button becomes "Book a court", which asks "Where do you want to play?" — one tile per venue; a venue
@@ -14651,6 +14651,25 @@ W.nhOpenPair=function(name){
               ["intermediate","Intermediate","You play often and enjoy a good game."],
               ["played","Played before","You have played a few times."],
               ["playtomic","I have a Playtomic level","Enter it and we start you at the matching OPR level."]];
+    /* b91 (Andre, 4 Dec): "send this link to your phone / friend's phone to get the app" — a pill under the own-phone
+       notice. The link opens the app on this region with New member already open (nm=1). Nothing is sent by the app itself:
+       the phone's own Share sheet, WhatsApp, or a copied link. No pop-up boxes. */
+    var appLink=function(){ return location.origin+location.pathname.replace(/[^\/]*$/,"")+page()+"?club="+region()+"&nm=1"; };
+    var shareTxt=function(){ return "Join us on the OPR padel app. Open this link on your own phone to register as a new member:"; };
+    var shareBtn=function(){ return '<div style="margin-top:10px"><button type="button" onclick="nhNmShare()" style="font:inherit;font-size:13.5px;font-weight:800;border:1.5px solid #a898c4;border-radius:99px;padding:9px 14px;background:#fff;color:#241d33;cursor:pointer">Send the app link to a phone</button><div id="nhNmShareBox" style="display:none;margin-top:10px"></div></div>'; };
+    W.nhNmShare=function(){ var x=document.getElementById("nhNmShareBox"); if(!x) return;
+      if(x.style.display!=="none"){ x.style.display="none"; return; }
+      var u=appLink(), pill='font:inherit;font-size:13px;font-weight:800;border:1.5px solid #a898c4;border-radius:99px;padding:8px 13px;background:#fff;color:#241d33;cursor:pointer;margin:0 6px 6px 0;text-decoration:none;display:inline-block';
+      x.innerHTML='<div class="nmNote" style="margin-bottom:8px">Send this link to your own phone or to a friend. It opens the app with <b>New member</b> ready.</div>'
+        +((navigator.share)?'<button type="button" style="'+pill+'" onclick="nhNmShareGo()">Share…</button>':'')
+        +'<a style="'+pill+'" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent(shareTxt()+" "+u)+'">WhatsApp</a>'
+        +'<button type="button" style="'+pill+'" onclick="nhNmCopy()">Copy the link</button>'
+        +'<div id="nhNmShareMsg" style="font-size:12px;color:#6b6480;word-break:break-all;margin-top:2px">'+esc(u)+'</div>';
+      x.style.display="block"; };
+    W.nhNmShareGo=function(){ try{ navigator.share({title:"OPR padel",text:shareTxt(),url:appLink()}).catch(function(){}); }catch(e){} };
+    W.nhNmCopy=function(){ var m=document.getElementById("nhNmShareMsg"), u=appLink(), ok=function(){ if(m) m.innerHTML='<b style="color:#2e7d32">Link copied.</b> '+esc(u); };
+      try{ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(u).then(ok).catch(function(){ if(m) m.innerHTML='Press and hold the link to copy it: '+esc(u); }); return; } }catch(e){}
+      if(m) m.innerHTML='Press and hold the link to copy it: '+esc(u); };
     var form=function(){
       var b=document.getElementById("nhNmBody"); if(!b) return;
       b.style.setProperty("--nmc", col());
@@ -14660,9 +14679,14 @@ W.nhOpenPair=function(name){
       if(mine){ b.innerHTML='<div class="brk" style="padding:16px"><h2 style="margin:0 0 6px">New member</h2>'
         +'<div class="nmNote" style="font-size:14px">This phone is <b>'+esc(mine)+'</b>\u2019s My page. A new member registers on <b>their own phone</b> \u2014 '
         +'open this app there and tap <b>New member</b>. Then their page, their bookings and their PIN are theirs.</div>'
+        +shareBtn()
         +'<div style="margin-top:14px"><button type="button" class="nmLt" onclick="nhNmBack()">Back</button></div></div>'; return; }
       b.innerHTML=
-         '<div class="brk" style="padding:14px"><h2 style="margin:0 0 4px">Join the register</h2>'
+         /* b90 (Andre, 4 Dec): registering makes THIS phone the new member's My page — say so before anything is typed */
+         '<div class="brk" style="padding:13px 14px;background:#fff7e0;border:1.5px solid #e0b340"><div style="font-size:15px;font-weight:800;color:#241d33;margin-bottom:4px">Register on your own phone</div>'
+        +'<div class="nmNote" style="font-size:13.5px;color:#4b4060">This is for <b>you</b>, on <b>your</b> phone: the phone you register on becomes your My page. '
+        +'Please do not register a friend here — ask them to open the app on their own phone and tap <b>New member</b>.</div>'+shareBtn()+'</div>'
+        +'<div class="brk" style="padding:14px"><h2 style="margin:0 0 4px">Join the register</h2>'
         +'<div class="nmNote">Register once and you get your own <b>My page</b>: book courts, and your rating follows every match you play. '
         +'Your first match puts you in that group.</div></div>'
         +'<div class="brk" style="padding:14px"><h2 style="margin:0 0 8px">Your name</h2>'
@@ -14771,8 +14795,11 @@ W.nhOpenPair=function(name){
     W.nhNmAdmDelGo=function(id){ rpc("sr_admin_remove",{p_club:admCid(),p_code:admCode(),p_iid:id}).then(function(r){ if(!r||!r.ok){ var e=(rowBox(id)||document).querySelector(".nmErr"); if(e) e.textContent=(r&&r.error)||"Could not remove."; return; } admDraw(true); }); };
     W.nhNmAdmRedraw=function(){ admDraw(true); };
 
+    /* b91: the sent link (…&nm=1) opens New member by itself, once the door is on the screen */
+    var WANT_NM=/[?&]nm=1(&|$)/.test(String(location.search||""));
     bkcLoad();
     setInterval(function(){ try{
+      if(WANT_NM && W.PLAT && (W.PLAT.clubs||[]).length && document.getElementById("nhDoorMain")){ WANT_NM=false; W.nhNewMember(); }
       if(!BKC) return;
       claimCard();
       var adm=document.getElementById("adminScreen"); if(adm && adm.classList.contains("active")) admDraw(false);
@@ -18818,6 +18845,21 @@ W.nhOpenPair=function(name){
       nh.style.setProperty("padding-bottom", (h>24 ? "8px" : "76px"), "important");   /* it fits: nothing to scroll; it does not: room to scroll the last row clear of the bar */
     }catch(e){} };
     setInterval(fit, 400); try{ W.addEventListener("resize", fit); }catch(e){} })();
+
+  (function(){ var W=window;
+    var fitM=function(){ try{
+      var sub=document.getElementById("nhDoorSub"), bar=document.getElementById("nhBar"), nh=document.getElementById("nh"); if(!sub || !bar || !sub.offsetParent) return;
+      var box=sub.querySelector(".nhOpenList > div[style*='max-height']"); if(!box) return;
+      if(nh && nh.scrollTop>0) return;                                   /* only while the page is at its top */
+      var last=sub.lastElementChild;
+      while(last && (!last.offsetParent || !String(last.innerText||"").replace(/\s/g,""))) last=last.previousElementSibling;   /* skip the empty spacer at the foot */
+      if(!last) return;
+      var cur=box.getBoundingClientRect().height, room=bar.getBoundingClientRect().top-12-last.getBoundingClientRect().bottom;
+      var full=(box.scrollHeight<=box.clientHeight+1);                   /* a short list that already shows everything is left alone */
+      var h=Math.max(430, Math.round(cur+room)); if(full && h>cur) return;
+      if(Math.abs(h-cur)>1){ box.style.setProperty("max-height", h+"px", "important"); }
+    }catch(e){} };
+    setInterval(fitM, 400); try{ W.addEventListener("resize", fitM); }catch(e){} })();
   /* n350: COLUMN NAMES THAT STAY PUT. Group Members gets Name · Rating · Level · Move · Rank in the frozen block with
      its search box (each name measured onto the pill beneath it); on Member profiles and List all members the names
      freeze under the search box instead of scrolling away. */
