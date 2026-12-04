@@ -1057,6 +1057,40 @@ st0.textContent += "html{overflow-y:scroll}";   // p98: the scrollbar's space is
   function fnHdrs(h){ var o=hdrs(h); Object.keys(o).forEach(function(k){ if(/^(prefer|range|range-unit|accept-profile|content-profile)$/i.test(k)) delete o[k]; }); o["Content-Type"]="application/json"; return o; }
   function jsonResp(obj,status){ status=status||200; if(status===204||status===205||status===304) return new Response(null,{status:status}); return new Response(JSON.stringify(obj),{status:status,headers:{"Content-Type":"application/json"}}); }
   var _fetch=W.fetch.bind(W);
+  /* n374: THE WHOLE REGISTER, NOT THE FIRST THOUSAND. Supabase stops at 1,000 rows a request, silently. A read of the
+     match / pair tables that wants more is fetched in pages of 1,000 (stable order: the caller's, then a tie-breaker) and
+     answered as one. Anything else, or any failure, is the original request unchanged. */
+  var NH_PAGED={plat_matches:"id", plat_players:"id", plat_player_results:"name,club_id"};
+  function _paged(u,o){
+    try{
+      o=o||{}; var meth=String(o.method||"GET").toUpperCase();
+      var mm=String(u).match(/\/rest\/v1\/([a-z_0-9]+)\?(.*)$/);
+      if(meth!=="GET" || !mm || !NH_PAGED[mm[1]] || /(^|&)offset=/.test(mm[2])) return _fetch(u,o);
+      var hk=Object.keys(o.headers||{}).map(function(k){ return k.toLowerCase(); });
+      if(hk.indexOf("range")>=0 || hk.indexOf("prefer")>=0) return _fetch(u,o);
+      var lm=mm[2].match(/(^|&)limit=(\d+)/), want=lm?Number(lm[2]):Infinity;
+      if(want<=1000) return _fetch(u,o);
+      var qs=mm[2].split("&").filter(function(p){ return p && p.indexOf("limit=")!==0; });
+      var tie=NH_PAGED[mm[1]].split(","), oi=-1;
+      qs.forEach(function(p,i){ if(p.indexOf("order=")===0) oi=i; });
+      var cols=oi<0?[]:qs[oi].slice(6).split(",").map(function(x){ return x.split(".")[0]; });
+      var add=tie.filter(function(c){ return cols.indexOf(c)<0; }).map(function(c){ return c+".asc"; });
+      if(oi<0) qs.push("order="+add.join(",")); else if(add.length) qs[oi]+=","+add.join(",");
+      var base=u.slice(0,u.indexOf("?")+1)+qs.join("&"), out=[], PAGE=1000;
+      var step=function(off){
+        var n=Math.min(PAGE, want-off);
+        return _fetch(base+"&limit="+n+"&offset="+off,o).then(function(r){
+          if(!r.ok) return null;
+          return r.json().then(function(rows){
+            if(!Array.isArray(rows)) return null;
+            out=out.concat(rows);
+            return (rows.length<n || out.length>=want) ? out : step(off+PAGE);
+          });
+        });
+      };
+      return step(0).then(function(all){ return all ? jsonResp(all,200) : _fetch(u,o); }, function(){ return _fetch(u,o); });
+    }catch(e){ return _fetch(u,o); }
+  }
   /* NAT3: THE SAME FOUR READS, SERVED FROM MEMORY WITHIN A VISIT. A navigation inside the shell re-runs the scope
      chain below for the new board; clubs, pool and parent rows do not change between taps, so they are answered
      from a per-visit memo and the chain settles in a microtask. Any write (a score, an edit) empties the memo. */
@@ -1064,14 +1098,9 @@ st0.textContent += "html{overflow-y:scroll}";   // p98: the scrollbar's space is
   W.PLAT.memoDrop=function(){ W.PLAT._memo={}; };
   function _memo(u,o){
     var hit=W.PLAT._memo[u];
-    if(!hit){ hit=_fetch(u,o).then(function(r){ return r.json(); }); W.PLAT._memo[u]=hit; hit.catch(function(){ delete W.PLAT._memo[u]; }); }
+    if(!hit){ hit=_paged(u,o).then(function(r){ return r.json(); });   /* n374 */ W.PLAT._memo[u]=hit; hit.catch(function(){ delete W.PLAT._memo[u]; }); }
     return hit.then(function(j){ return {json:function(){ return Promise.resolve(j); }}; });
   }
-  /* n374: every page of a read (the database stops at 1,000 rows); _memoAll keeps the per-visit memo */
-  function _pagesAll(u,o){ var out=[]; var step=function(from){ return _fetch(u+"&order=id.asc&limit=1000&offset="+from,o).then(function(r){ return r.json(); }).then(function(rows){
-      rows=Array.isArray(rows)?rows:[]; out=out.concat(rows); return (rows.length===1000 && from<100000)?step(from+1000):out; }); }; return step(0); }
-  function _memoAll(u,o){ var k="all|"+u, hit=W.PLAT._memo[k]; if(!hit){ hit=_pagesAll(u,o); W.PLAT._memo[k]=hit; hit.catch(function(){ delete W.PLAT._memo[k]; }); }
-    return hit.then(function(j){ return {json:function(){ return Promise.resolve(j); }}; }); }
   function loadScope(){
     var p = CID ? _memo(PLAT+"/rest/v1/plat_clubs?id=eq."+CID+"&select=id,pool_id,name,colour,is_general",{headers:hdrs()}).then(function(r){return r.json();}).then(function(rows){ var c=rows&&rows[0]; if(c){ W.PLAT.pool=c.pool_id; W.PLAT.name=c.name; W.PLAT.colour=c.colour||""; try{ sessionStorage.setItem("plat_padel_name_"+CID,c.name); }catch(e){} } })
                 : Promise.resolve();
@@ -1100,7 +1129,7 @@ st0.textContent += "html{overflow-y:scroll}";   // p98: the scrollbar's space is
              other. The board now counts the same people the ledger does. The PICKER still sees everyone:
              somebody has to be pickable for their first match. */
           if(CID>0){
-            _memoAll(PLAT+"/rest/v1/plat_matches?club_id=eq."+CID+"&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2",{headers:hdrs()})
+            _memo(PLAT+"/rest/v1/plat_matches?club_id=eq."+CID+"&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2",{headers:hdrs()})
               .then(function(r){ return r.json(); })
               .then(function(ms){
                 var set={}; (Array.isArray(ms)?ms:[]).forEach(function(m){
@@ -1148,7 +1177,7 @@ st0.textContent += "html{overflow-y:scroll}";   // p98: the scrollbar's space is
             return _fetch(PLAT+"/rest/v1/plat_padel_v_individuals?club_id=in.("+scope.join(",")+")&select=full_name",{headers:hdrs()}).then(function(r){return r.json();}).then(function(rows){
               var set={}; (Array.isArray(rows)?rows:[]).forEach(function(r){ if(r.full_name) set[String(r.full_name)]=1; });
               if(Object.keys(set).length) { W.PLAT.natNames=set; return; }
-              return _memoAll(PLAT+"/rest/v1/plat_matches?club_id=in.("+scope.join(",")+")&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2",{headers:hdrs()}).then(function(r2){return r2.json();}).then(function(ms){
+              return _paged(PLAT+"/rest/v1/plat_matches?club_id=in.("+scope.join(",")+")&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2",{headers:hdrs()}).then(function(r2){return r2.json();}).then(function(ms){
                 var s2={}; (Array.isArray(ms)?ms:[]).forEach(function(m){ [m.t1p1,m.t1p2,m.t2p1,m.t2p2].forEach(function(v){ if(!v) return;
                   String(v).split(" & ").forEach(function(x){ x=x.trim(); if(x) s2[x]=1; }); }); });
                 W.PLAT.natNames=Object.keys(s2).length?s2:{};   // {} still filters — an empty club shows nobody, which is true
@@ -1454,7 +1483,7 @@ st0.textContent += "html{overflow-y:scroll}";   // p98: the scrollbar's space is
         /* n14: the add-member confirm now happens above, before routing, so it covers both doors. */
       }
       if(f) h=fnHdrs(init.headers);
-      return _fetch(u,Object.assign({},init,{headers:h}));
+      return _paged(u,Object.assign({},init,{headers:h}));   /* n374: functions and small reads pass straight through */
     });
   };
 })();
@@ -2378,7 +2407,7 @@ async function mkEventChanged(){
       b.disabled = locked ? !t : false; b.style.opacity=(locked&&!t)?'.35':''; });
     if(locked && val){ mkSetFormat(val); }
   };
-  if(!ev || ev==='Social' || ev==='Ladder Match'){
+  if(!ev || ev==='Social' || ev==='Competitive' || ev==='Ladder Match'){
     setCatLocked(false); setFmtLocked(false); mkReady(); return;
   }
   try{
@@ -2425,13 +2454,13 @@ function mkSetGameFmt(v){ MK.gameFmt=v; mkSegSet('mkGameSeg',v); }
 function mkSetSetFmt(v){ MK.setFmt=v; mkSegSet('mkSetSeg',v); }
 
 async function mkFillEvent(){
-  const sel=document.getElementById('mkEvent'); if(!sel) return; sel.innerHTML='';
+  const sel=document.getElementById('mkEvent'); if(!sel) return; sel.innerHTML='<option value="">Select event...</option>';
   try{
     const data = await sbGet(`tournaments?select=name,active,archived&active=eq.true&archived=eq.false&club_id=eq.${CLUB_ID}&order=id.desc`);
     (data||[]).forEach(t=>{ const o=document.createElement('option'); o.value=t.name; o.textContent=t.name; sel.appendChild(o); });
   }catch(e){}
-  ['Social','Ladder Match'].forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o); });
-  sel.value='Social';
+  ['Social','Competitive','Ladder Match'].forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=({Social:'Social - rating counts one third',Competitive:'Competitive - rating counts in full'})[v]||v; sel.appendChild(o); });
+  sel.value='';   /* b88: the player chooses */
   mkEventChanged();   // apply lock state for the initial selection
 }
 
@@ -2459,7 +2488,7 @@ function mkReady(){
   const playersOk = MK.players.t1p1 && MK.players.t2p1 && (s || (MK.players.t1p2 && MK.players.t2p2));
   // Option A: a handicap event chosen directly (not launched from Rounds) cannot start here.
   const blockedHandicap = MK.handicap && !MK.event;
-  const ok = playersOk && cat && sets && !blockedHandicap;
+  const ok = playersOk && cat && sets && !blockedHandicap && !!(MK.event || (document.getElementById('mkEvent')||{}).value);   /* b88: an event must be chosen */
   const btn=document.getElementById('mkStartBtn'); if(btn) btn.disabled=!ok;
 }
 function mkPick(slot){
@@ -3755,7 +3784,7 @@ const CLUB_NAME = _club.name;  // shown in the logo as "OPR · <name>"
     link.setAttribute('href', href);
   }catch(e){ /* install stays on the static manifest — no functional impact */ }
 })();
-const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT fork n374 (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
+const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT fork n376 (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
 // Explanation shown above the individual ladder. Open on load so it's read; collapsible
 // (state kept for the session) and scrolls away. Mechanics only — no outcome framing, so
 // members aren't nudged away from playing stronger opponents. Every clause maps to a real
@@ -4049,7 +4078,7 @@ async function loadLadder(type, title) {
       if(type==='allsorts'){
         // ALL SORTS is its own CATEGORY: pairs that have actually played an All Sorts
         // match (match_type = 'All Sorts'). Any pair can play it regardless of M/L/X.
-        const asMatches = await (window.__nhSbAll||sbGet)(`matches?select=t1p1,t2p1&match_type=eq.All%20Sorts&club_id=eq.${CLUB_ID}`) || [];
+        const asMatches = await sbGet(`matches?select=t1p1,t2p1&match_type=eq.All%20Sorts&club_id=eq.${CLUB_ID}`) || [];
         const names = new Set();
         asMatches.forEach(m=>{ if(m.t1p1) names.add(m.t1p1); if(m.t2p1) names.add(m.t2p1); });
         if(names.size){
@@ -4181,7 +4210,7 @@ async function showPartnerships(indivId){
     const [teams, pr, myMatches] = await Promise.all([
       sbGet(`players?select=id,name,gender,initial_rating,member_a_id,member_b_id&club_id=eq.${CLUB_ID}&or=(member_a_id.eq.${indivId},member_b_id.eq.${indivId})`).then(r=>r||[]),
       sbGet(`player_results?select=name,current_rating,initial_rating&club_id=eq.${CLUB_ID}`).then(r=>r||[]),
-      (window.__nhSbAll||sbGet)(`matches?select=t1p1,t2p1,t1_sets,t2_sets,t1_games,t2_games,rating_delta&club_id=eq.${CLUB_ID}`).then(r=>r||[]),
+      sbGet(`matches?select=t1p1,t2p1,t1_sets,t2_sets,t1_games,t2_games,rating_delta&club_id=eq.${CLUB_ID}`).then(r=>r||[]),
       OPR.load()
     ]);
     // NEW PLAYER (no partnerships yet): do NOT early-return — still render the banner and the
@@ -4988,13 +5017,17 @@ async function loadActiveTournaments(){
   }catch(e){ /* if the fetch fails, we still add Social below */ }
   // Always add Social at the BOTTOM, after any tournaments
   const s=document.createElement('option');
-  s.value='Social'; s.textContent='Social';
+  s.value='Social'; s.textContent='Social - rating counts one third';   /* b84 (Andre, 30 Nov): the words say what the choice does; the saved value is unchanged */
   sel.appendChild(s);
+  /* b83: Competitive — not a tournament, rated in full */
+  const cp=document.createElement('option');
+  cp.value='Competitive'; cp.textContent='Competitive - rating counts in full';
+  sel.appendChild(cp);
   // Ladder Match option (feeds the Good 'ol Club Ladder)
   const lm=document.createElement('option');
   lm.value='Ladder Match'; lm.textContent='Ladder Match';
   sel.appendChild(lm);
-  if(activeCount===0){ sel.value='Social'; }
+  /* b88: no event chosen for the player — it starts on "Select event..." */
   // When a tournament event is picked, limit the Match Type options to the
   // divisions that tournament actually runs (avoids wrong-division clicks).
   // This query only runs on change — no impact on normal speed.
@@ -5004,7 +5037,7 @@ async function loadActiveTournaments(){
     const ev=(sel.value||'').trim();
     const ALL=[["Men's","Men's"],["Ladies","Ladies"],["Mixed","Mixed"],["All Sorts","All Sorts"]];
     let allowed=ALL.map(a=>a[0]);
-    if(ev && ev!=='Social' && ev!=='Ladder Match'){
+    if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
       try{
         const trow=await sbGet(`tournaments?select=type,divisions,caps&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
         if(trow && trow.length){
@@ -5178,7 +5211,7 @@ function renderRecentList(){
   document.getElementById('homeRecentList').innerHTML=recentMatchesData.map((m,idx)=>{
     const ev=(m.event||'').trim();
     const isLadder = ev.toLowerCase()==='ladder match';
-    const isTour = ev!=='' && ev.toLowerCase()!=='social' && !isLadder;
+    const isTour = ev!=='' && ev.toLowerCase()!=='social' && ev.toLowerCase()!=='competitive' && !isLadder;
     const tag = isLadder
       ? '<span style="background:#c4e000;color:#2a3000;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;">L</span>'
       : isTour
@@ -5274,7 +5307,7 @@ async function step1Next(){
   }
   // For an INTERNAL tournament, that division's draw must exist before results can be entered
   // (mirrors the ladder guard). External tournaments and Social are unaffected.
-  if(event && event!=='Social' && event!=='Ladder Match'){
+  if(event && event!=='Social' && event!=='Competitive' && event!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=type&name=eq.${encodeURIComponent(event)}&club_id=eq.${CLUB_ID}&limit=1`);
       const isInternal = trow && trow.length && trow[0].type==='internal';
@@ -5468,7 +5501,7 @@ async function umpireFromEntry(){
   // per-game head-start to the umpire — so the scoreboard starts at e.g. −15 / +30.
   MK._pendingHc = null;
   const ev=(entryData.event||'').trim();
-  if(ev && ev!=='Social' && ev!=='Ladder Match'){
+  if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=handicap&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
       if(trow && trow[0] && trow[0].handicap){
@@ -5660,7 +5693,7 @@ async function _submitMatchInner(){
   // (e.g. "Men's Singles"); doubles divisions do not ("Men's","Mixed","All Sorts").
   // This match must target a division the tournament actually runs, of the matching format.
   // Social and Ladder Match are unaffected (Ladder handles singles via singles ladders).
-  if(entryData.event && entryData.event!=='Social' && entryData.event!=='Ladder Match'){
+  if(entryData.event && entryData.event!=='Social' && entryData.event!=='Competitive' && entryData.event!=='Ladder Match'){
     let liveDivs=[];
     try{
       const trow = await sbGet(`tournaments?select=divisions&name=eq.${encodeURIComponent(entryData.event)}&club_id=eq.${CLUB_ID}&limit=1`);
@@ -5757,7 +5790,7 @@ async function _submitMatchInner(){
   // Duplicate-result guard for INTERNAL tournaments: if a fixture for these two
   // teams already has a score, warn and let the admin choose to proceed.
   const ev=(entryData.event||'').trim();
-  if(ev && ev!=='Social' && ev!=='Ladder Match'){
+  if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=type&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
       if(trow && trow.length && trow[0].type==='internal'){
@@ -5792,7 +5825,7 @@ async function _submitMatchInner(){
   // result will land cleanly on one fixture. Uses the same pure name-count rule as the
   // server. If it's ambiguous (fits 2+ open fixtures) or matches nothing, ask FIRST —
   // so nothing is written unless the operator confirms.
-  if(ev && ev!=='Social' && ev!=='Ladder Match'){
+  if(ev && ev!=='Social' && ev!=='Competitive' && ev!=='Ladder Match'){
     try{
       const trow = await sbGet(`tournaments?select=type&name=eq.${encodeURIComponent(ev)}&club_id=eq.${CLUB_ID}&limit=1`);
       if(trow && trow.length && trow[0].type==='internal'){
@@ -5992,7 +6025,7 @@ async function doSubmit(btn){
     // tournament path (record_fixture_result), so the user enters it in the familiar place
     // and the separation is invisible. No change to submit_match / recompute / the engine.
     const _evName = (entryData.event||'').trim();
-    if(_evName && _evName!=='Social' && _evName!=='Ladder Match'){
+    if(_evName && _evName!=='Social' && _evName!=='Competitive' && _evName!=='Ladder Match'){
       let _isHc = false;
       try{
         const hrow = await sbGet(`tournaments?select=handicap&club_id=eq.${CLUB_ID}&name=eq.${encodeURIComponent(_evName)}&limit=1`);
@@ -6077,7 +6110,7 @@ async function doSubmit(btn){
     // bracket boxes or here. This mirrors what the bracket-box entry path does, so both
     // entry methods complete the rounds identically (no PIN-in-memory dependency).
     const _ev=(entryData.event||'').trim();
-    if(_ev && _ev!=='Social' && _ev!=='Ladder Match' && result.fixture!=='nomatch'){
+    if(_ev && _ev!=='Social' && _ev!=='Competitive' && _ev!=='Ladder Match' && result.fixture!=='nomatch'){
       try{
         const _div = entryData.type + (entryData.format==='singles' ? ' Singles' : '');
         // SPEED (aligned): fire-and-forget — submit_match already fires the same advance
@@ -6420,7 +6453,7 @@ async function loadClubStats(){
   try{
     const pl=await sbGet(`players?select=member_a_id&club_id=eq.${CLUB_ID}`)||[];
     const pairs=(pl||[]).filter(p=>p.member_a_id!=null);
-    const matches=await (window.__nhSbAll||sbGet)(`matches?select=id&club_id=eq.${CLUB_ID}`)||[];
+    const matches=await sbGet(`matches?select=id&club_id=eq.${CLUB_ID}`)||[];
     const nm=(window.CLUB_NAME_LIVE||CLUB_NAME);
     box.innerHTML =
       '<div class="club-stat"><span class="lbl">Club</span><span class="val">'+nm+'</span></div>'
@@ -8175,7 +8208,8 @@ async function loadTournamentSheet(tournament, division) {
     // playoffTeams[i] is the (i+1)-th playoff seed. Now arrange into bracket slot order
     // so seed 1 and seed 2 are kept apart, using the KO bracketOrder on Q (padded to 2^n).
     const Q = playoffTeams.length;
-    const order = KO.bracketOrder(KO.nextPow2(Q));   // [[slotSeedA, slotSeedB],...]
+    let order = KO.bracketOrder(KO.nextPow2(Q));   // [[slotSeedA, slotSeedB],...]
+    try{ if(window.__nhKoSlots){ const _sl=window.__nhKoSlots(groupLabels, rankInGroup, adv); if(_sl && _sl.length===KO.nextPow2(Q)){ const _ps=t=> t==null ? Q+1 : (playoffTeams.indexOf(t)+1); const _o=[]; for(let i=0;i<_sl.length;i+=2) _o.push([_ps(_sl[i]), _ps(_sl[i+1])]); if(_o.every(p=>p[0]>=1&&p[1]>=1)) order=_o; } } }catch(e){}   /* n375: the approved knockout layout */
     // map a playoff-seed (1-based) to the real team seed; slot seeds > Q are byes
     const teamForPlayoffSeed = ps => (ps>=1 && ps<=Q) ? playoffTeams[ps-1] : null;
 
@@ -9474,15 +9508,7 @@ async function clRemove(id, label){
     if(window.scrollY > 300) b.classList.add('show'); else b.classList.remove('show');
   });
 </script>
-<script>/* n374: every page of a read (the database stops at 1,000 rows) — squash q209's __nsqPgAll */
-window.__nhPgAll=function(url){ var u=String(url).replace(/&limit=\d+/,"").replace(/\?limit=\d+&?/,"?");
-  if(!/[?&]order=/.test(u)) u+=(u.indexOf("?")<0?"?":"&")+"order=id.asc";
-  var out=[]; var step=function(from){ return fetch(u+"&limit=1000&offset="+from).then(function(r){ return r.json(); }).then(function(rows){
-    rows=Array.isArray(rows)?rows:[]; out=out.concat(rows); return (rows.length===1000 && from<100000)?step(from+1000):out; }); };
-  return step(0); };
-window.__nhSbAll=async function(path){ var p=String(path); if(!/[?&]order=/.test(p)) p+="&order=id.asc"; var out=[], off=0;
-  for(;;){ var rows=await sbGet(p+"&limit=1000&offset="+off); rows=Array.isArray(rows)?rows:[]; out=out.concat(rows); if(rows.length<1000 || off>100000) return out; off+=1000; } };
-
+<script>
 /* NAT GLUE — nat-padel.html n1: the PLAT p117 glue with the CLUB RUNG (national door, club door, club ledger,
    National grid toggle, chips that climb the ladder, General Admin on nat_admin). Every change is marked NAT. */
 /* PLAT GLUE — club strip under the hero, club dropdown at ✚ Enter, hero name from the platform. */
@@ -9848,7 +9874,7 @@ window.__nhSbAll=async function(path){ var p=String(path); if(!/[?&]order=/.test
     var B="https://djmbnvikrdgnomjhtkgf.supabase.co/rest/v1/";
     return Promise.all([
       fetch(B+"plat_padel_v_individuals?club_id=in.("+boards.join(",")+")&select=full_name,seed_rating").then(function(r){ return r.json(); }),
-      W.__nhPgAll(B+"plat_matches?club_id=in.("+boards.join(",")+")&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2")
+      fetch(B+"plat_matches?club_id=in.("+boards.join(",")+")&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2").then(function(r){ return r.json(); })
     ]).then(function(res){
       var members=Array.isArray(res[0])?res[0]:[], ms=Array.isArray(res[1])?res[1]:[];
       /* how many are registered on the club's OTHER boards and have not played — said as a count, not a list */
@@ -9858,7 +9884,7 @@ window.__nhSbAll=async function(path){ var p=String(path); if(!/[?&]order=/.test
           var B2="https://djmbnvikrdgnomjhtkgf.supabase.co/rest/v1/";
           Promise.all([
             fetch(B2+"plat_padel_v_individuals?club_id=in.("+all.join(",")+")&select=full_name").then(function(r){ return r.json(); }),
-            W.__nhPgAll(B2+"plat_matches?club_id=in.("+all.concat([W.PLAT.cid]).join(",")+")&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2")
+            fetch(B2+"plat_matches?club_id=in.("+all.concat([W.PLAT.cid]).join(",")+")&discipline=eq.padel&select=t1p1,t1p2,t2p1,t2p2").then(function(r){ return r.json(); })
           ]).then(function(o){
             var pl={}; (Array.isArray(o[1])?o[1]:[]).forEach(function(m){ [m.t1p1,m.t1p2,m.t2p1,m.t2p2].forEach(function(v){ if(!v) return;
               String(v).split(" & ").forEach(function(x){ x=x.trim(); if(x) pl[x]=1; }); }); });
@@ -10696,10 +10722,17 @@ window.__nhSbAll=async function(path){ var p=String(path); if(!/[?&]order=/.test
      event is S in grey. The expander is plat's too: set scores split on COMMAS and shown as 6/3, with
      "Game scores not recorded for this match" when there are none, then Sets and Games beneath. display_t1
      and display_t2 are used when present, which is how handicap matches show their adjusted line-up. */
+  /* b83: socials played on or after this day count a third (the server's SOCIAL_FROM — keep the two the same) */
+  W.__nhSocialFrom="2026-12-14";
+  W.__nhIsSocial=function(m){ var e=String((m&&m.event)||"").trim().toLowerCase(); return e==="" || e==="social"; };
+  W.__nhSocialThird=function(m){ return W.__nhIsSocial(m) && String((m&&m.match_date)||"")>=W.__nhSocialFrom; };
   function nhTypeTag(m){
     var ev=String(m.event||"").trim(), low=ev.toLowerCase();
     var isLadder=(low==="ladder match");
-    var isTour=(ev!=="" && low!=="social" && !isLadder);
+    var isComp=(low==="competitive");
+    var isTour=(ev!=="" && low!=="social" && !isLadder && !isComp);
+    if(isComp) return '<span style="background:#241d33;color:#fff;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">C</span>';
+    if(!isLadder && !isTour && W.__nhSocialThird(m)) return '<span style="background:#ccc;color:#333;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;white-space:nowrap">Social · ⅓</span>';
     if(isLadder) return '<span style="background:#d4f425;color:#2a3000;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">L</span>';
     if(isTour)   return '<span style="background:#6c3483;color:#fff;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">T</span>';
     return '<span style="background:#ccc;color:#333;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px">S</span>';
@@ -12657,7 +12690,7 @@ W.mePair=function(name,col){
     Promise.all([
       fetch(B+"plat_clubs?pool_id=eq."+P+"&select=id,name,colour,options&order=name.asc").then(J).catch(function(){ return []; }),
       fetch(B+"nat_club_parent?select=group_id,club_id").then(J).catch(function(){ return []; }),
-      W.__nhPgAll(B+"plat_matches?pool_id=eq."+P+"&discipline=eq.padel&select=club_id,match_date").catch(function(){ return []; }),
+      fetch(B+"plat_matches?pool_id=eq."+P+"&discipline=eq.padel&select=club_id,match_date&limit=20000").then(J).catch(function(){ return []; }),
       /* n117: this register's memberships only, with the person, so a region counts each member once */
       fetch(B+"plat_clubs?pool_id=eq."+P+"&select=id").then(J).catch(function(){ return []; }).then(function(cs){
         var ids=(Array.isArray(cs)?cs:[]).map(function(c){ return c.id; }); if(!ids.length) return [];
@@ -12888,9 +12921,9 @@ W.mePair=function(name,col){
       var inList="club_id=in.("+boards.join(",")+")";
       /* n203: every match of these boards, oldest first — the bands have to be judged on the ratings as they
          stood ON THE DAY, which means replaying the season, exactly as the tests did. */
-      return W.__nhPgAll(B+"plat_matches?"+inList+"&discipline=eq.padel"
+      return fetch(B+"plat_matches?"+inList+"&discipline=eq.padel"
         +"&select=id,club_id,match_date,t1p1,t1p2,t2p1,t2p2,t1_sets,t2_sets,t1_games,t2_games,display_t1,display_t2"
-        +"&order=match_date.asc,id.asc").catch(function(){ return null; });
+        +"&order=match_date.asc,id.asc&limit=4000").then(J).catch(function(){ return null; });
     }catch(e){ return Promise.resolve(null); }
   }
   function meLiftBlock(me, all, col){
@@ -12932,6 +12965,7 @@ W.mePair=function(name,col){
            ratings on the day right. Only the member's own matches are recorded below. */
         var La = w6040(rt(t1[0]), rt(t1[1])), Mb = w6040(rt(t2[0]), rt(t2[1]));
         var d = move(La, Mb, Number(m.t1_sets)||0, Number(m.t2_sets)||0, Number(m.t1_games)||0, Number(m.t2_games)||0);
+        if(W.__nhSocialThird && W.__nhSocialThird(m)) d = d/3;   /* b83: as the engine weights it */
         var got = Math.max(0.05, Math.min(0.95,
               (ts ? mySets/ts : 0.5)*0.6 + (tg ? myGames/tg : 0.5)*0.4));
         var us=0, them=0, exp=0, gap=0, band="even";
@@ -13226,8 +13260,8 @@ W.mePair=function(name,col){
       ? null
       : "plat_padel_v_individuals?club_id=in.("+sc.boards.join(",")+")&select=id,club_id,full_name,gender,current_rating,seed_rating,pool_seed&order=full_name.asc";
     var mq = sc.wide
-      ? "plat_matches?pool_id=eq."+W.PLAT.pool+"&discipline=eq.padel&select=club_id,t1p1,t1p2,t2p1,t2p2"
-      : "plat_matches?club_id=in.("+sc.boards.join(",")+")&discipline=eq.padel&select=club_id,t1p1,t1p2,t2p1,t2p2";
+      ? "plat_matches?pool_id=eq."+W.PLAT.pool+"&discipline=eq.padel&select=club_id,t1p1,t1p2,t2p1,t2p2&limit=6000"
+      : "plat_matches?club_id=in.("+sc.boards.join(",")+")&discipline=eq.padel&select=club_id,t1p1,t1p2,t2p1,t2p2&limit=6000";
     var peopleP = q ? fetch(B+q).then(J).catch(function(){ return []; })
       : fetch(B+"plat_clubs?pool_id=eq."+W.PLAT.pool+"&select=id").then(J).catch(function(){ return []; }).then(function(cs){
           var ids=(Array.isArray(cs)?cs:[]).map(function(c){ return c.id; });
@@ -13235,7 +13269,7 @@ W.mePair=function(name,col){
           return fetch(B+"plat_padel_v_individuals?club_id=in.("+ids.join(",")+")&select=id,club_id,full_name,gender,current_rating,seed_rating,pool_seed&order=full_name.asc").then(J).catch(function(){ return []; });
         });
     Promise.all([peopleP,
-                 W.__nhPgAll(B+mq).catch(function(){ return []; }),
+                 fetch(B+mq).then(J).catch(function(){ return []; }),
                  fetch(B+"plat_clubs?pool_id=eq."+W.PLAT.pool+"&select=id,name,colour").then(J).catch(function(){ return []; })]).then(function(rr){
       var rows=Array.isArray(rr[0])?rr[0]:[], ms=Array.isArray(rr[1])?rr[1]:[], clubs=Array.isArray(rr[2])?rr[2]:[];
       var CL={}; clubs.forEach(function(c){ CL[Number(c.id)]=c; });
@@ -14106,6 +14140,67 @@ W.nhOpenPair=function(name){
       if(tr.querySelector("td[colspan]")) return;
       var hit=!q || Array.prototype.some.call(tr.querySelectorAll("td"),function(td){ return window.nhStartsIn(td.textContent,q); });
       tr.style.display=hit?"":"none"; }); };
+  /* ===================================================================================================================
+     NAT4 b35 · THE KNOCKOUT AFTER GROUPS (Andre, 3 Nov "must not happen again" + 9 Nov "seed order … it must also work out
+     with 4 sections"; layouts approved 9 Nov on the sheet https://claude.ai/artifact/33L3sUjk8zaNdxHbvBHjp9 , 2 groups × 2
+     = the cross A1 v B2, B1 v A2). Called by the parent's combined knockout (tmGeneratePlayoff 'snake') to say WHERE each
+     qualifier goes; the first-round matches are written in this order, top to bottom, so the halves are exactly these.
+     The rules, in order (each layout checked by claude_temp/t23/ko_layout.py):
+       R1  if every match goes to seeding, the semis are 1 v 4 and 2 v 3, the final 1 v 2 (the top four on their lines)
+       R2  no team replays a group match in the first knockout round
+       R3  a group's 1st and 2nd in opposite halves (they meet only in the final); the rest of a group as far apart as can be
+       R4  otherwise as close to plain seed order as possible
+     Knockout seed = finishing place first (all winners, then all runners-up …), then the team's own tournament seed.
+     Group winners run top to bottom 1, 4, 3, 2 (Andre's rule). Byes go to the top seeds when the field is not 4/8/16.
+     ================================================================================================================== */
+  (function(){
+    var W=window;
+    var lines=function(B){ var o=[1,2]; while(o.length<B){ var m=o.length*2, n=[]; o.forEach(function(s){ n.push(s, m+1-s); }); o=n; }
+      if(B>=8){ var h=B/2, q=h/2, bottom=o.slice(h); o=o.slice(0,h).concat(bottom.slice(q), bottom.slice(0,q)); } return o; };
+    var meet=function(a,b){ var r=1; while(Math.floor(a/Math.pow(2,r))!==Math.floor(b/Math.pow(2,r))) r++; return r; };
+    var perms=function(a){ if(a.length<=1) return [a.slice()]; var out=[]; a.forEach(function(x,i){ perms(a.slice(0,i).concat(a.slice(i+1))).forEach(function(p){ out.push([x].concat(p)); }); }); return out; };
+    var lt=function(x,y){ for(var i=0;i<x.length;i++){ if(x[i]!==y[i]) return x[i]<y[i]; } return false; };
+    /* groupLabels ['A','B',…]; rankInGroup {A:[seed best..worst]}; adv = how many per group. Returns the slots top to
+       bottom: a team's seed, or null for a bye. */
+    W.__nhKoSlots=function(groupLabels, rankInGroup, adv){
+      var G=groupLabels.length, quals=[];
+      groupLabels.forEach(function(L){ for(var p=0;p<adv && p<rankInGroup[L].length;p++) quals.push({tier:p+1, seed:Number(rankInGroup[L][p]), grp:L}); });
+      if(G===2 && adv===2 && quals.length===4){   /* Andre 9 Nov: the cross — A1 v B2 (top half), B1 v A2 (bottom half) */
+        var r=function(L,p){ return Number(rankInGroup[L][p]); }, A=groupLabels[0], Bg=groupLabels[1];
+        return [r(A,0), r(Bg,1), r(Bg,0), r(A,1)]; }
+      quals.sort(function(a,b){ return (a.tier-b.tier) || (a.seed-b.seed); });
+      var Q=quals.length, B=1; while(B<Q) B*=2;
+      var ln=lines(B), slotOf={}; ln.forEach(function(s,i){ slotOf[s]=i; });
+      var finalR=Math.round(Math.log(B)/Math.log(2));
+      var fixed={}; for(var s=1;s<=Math.min(4,Q);s++) fixed[s]=slotOf[s];
+      var tiers={}; for(var s2=1;s2<=Q;s2++){ if(fixed[s2]!=null) continue; var t=quals[s2-1].tier; (tiers[t]=tiers[t]||[]).push(s2); }
+      var keys=Object.keys(tiers).map(Number).sort(function(a,b){ return a-b; });
+      var opts=keys.map(function(t){ return perms(tiers[t].map(function(x){ return slotOf[x]; })); });
+      var total=opts.reduce(function(n,o){ return n*o.length; },1);
+      var score=function(place){
+        var r1=0, one2=0, early=0, dev=0;
+        groupLabels.forEach(function(L){ var mem=[]; Object.keys(place).forEach(function(ps){ var q=quals[ps-1]; if(q.grp===L) mem.push({pos:place[ps], tier:q.tier}); });
+          for(var i=0;i<mem.length;i++) for(var j=i+1;j<mem.length;j++){ var mr=meet(mem[i].pos, mem[j].pos);
+            if(mr===1) r1++; if(((mem[i].tier===1&&mem[j].tier===2)||(mem[i].tier===2&&mem[j].tier===1)) && mr<finalR) one2++; early+=(finalR-mr)*(finalR-mr); } });
+        Object.keys(place).forEach(function(ps){ dev+=Math.abs(ln[place[ps]]-Number(ps)); });
+        return [r1, one2, early, dev]; };
+      var best=null, bestPlace=null;
+      var tryPlace=function(choice){ var place={}; Object.keys(fixed).forEach(function(k){ place[k]=fixed[k]; });
+        keys.forEach(function(t,ti){ tiers[t].forEach(function(ps,i){ place[ps]=choice[ti][i]; }); });
+        var sc=score(place); if(!best || lt(sc,best)){ best=sc; bestPlace=place; } };
+      if(total<=200000){ (function rec(ti, acc){ if(ti===keys.length){ tryPlace(acc); return; } opts[ti].forEach(function(o){ rec(ti+1, acc.concat([o])); }); })(0, []); }
+      else { /* very large fields: one finishing place at a time */
+        var acc=[]; keys.forEach(function(t,ti){ var keep=null, ks=null;
+          opts[ti].forEach(function(o){ var place={}; Object.keys(fixed).forEach(function(k){ place[k]=fixed[k]; });
+            acc.forEach(function(ch,tj){ tiers[keys[tj]].forEach(function(ps,i){ place[ps]=ch[i]; }); });
+            tiers[t].forEach(function(ps,i){ place[ps]=o[i]; }); var sc=score(place); if(!ks || lt(sc,ks)){ ks=sc; keep=o; } });
+          acc.push(keep); });
+        tryPlace(acc); }
+      var slots=[]; for(var i=0;i<B;i++) slots.push(null);
+      Object.keys(bestPlace).forEach(function(ps){ slots[bestPlace[ps]]=quals[ps-1].seed; });
+      return slots;
+    };
+  })();
   /* n350: COLUMN NAMES THAT STAY PUT. Group Members gets Name · Rating · Level · Move · Rank in the frozen block with
      its search box (each name measured onto the pill beneath it); on Member profiles and List all members the names
      freeze under the search box instead of scrolling away. */
@@ -14657,7 +14752,7 @@ W.nhOpenPair=function(name){
             var col=clubPal(c.id)[0];
             var side=function(a,b){ return esc([a,b].filter(function(x){ return x && String(x).trim().toLowerCase()!=="null"; }).join(" & ")); };
             var sets=String(m.set_scores||"").trim().split(/[\s,]+/).filter(Boolean);
-            var tourn=(m.event&&m.event!=="Social"&&m.event!=="Ladder Match");
+            var tourn=(m.event&&m.event!=="Social"&&m.event!=="Competitive"&&m.event!=="Ladder Match");
             var detail='<div class="plat-door-detail" style="display:none;border-top:1px solid #eee;margin-top:8px;padding-top:8px;text-align:center">'
               +(sets.length? sets.map(function(s){ return '<span style="display:inline-block;background:'+col+';color:#fff;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:800;margin:0 3px">'+esc(s.replace("-","/"))+'</span>'; }).join("") : '<span style="font-size:12px;color:#999">set scores not recorded</span>')
               +'<div style="font-size:11px;color:#7a6688;margin-top:6px">Sets: '+(m.t1_sets||0)+'-'+(m.t2_sets||0)+(m.t1_games!=null&&m.t2_games!=null?' \u00b7 Games: '+m.t1_games+'-'+m.t2_games:'')+(tourn?' \u00b7 '+esc(m.event):'')+'</div></div>';
@@ -14806,7 +14901,7 @@ W.nhOpenPair=function(name){
     function deltas(){
       if(DELTAS) return Promise.resolve(DELTAS);
       return Promise.all([
-        W.__nhPgAll(SBR("plat_matches?pool_id=eq."+W.PLAT.pool+"&discipline=eq.padel&select=club_id,t1p1,t2p1,rating_delta")),
+        fetch(SBR("plat_matches?pool_id=eq."+W.PLAT.pool+"&discipline=eq.padel&select=club_id,t1p1,t2p1,rating_delta")).then(function(r){return r.json();}),
         fetch(SBR("plat_players?pool_id=eq."+W.PLAT.pool+"&discipline=eq.padel&select=name,club_id,member_a_id,member_b_id")).then(function(r){return r.json();}),
         fetch(SBR("plat_individuals?select=id,full_name")).then(function(r){return r.json();})
       ]).then(function(res){
@@ -16403,7 +16498,7 @@ W.nhOpenPair=function(name){
   /* the tournament's divisions decide the type list, exactly as on page one: one division -> chosen for you */
   function sessEventDivs(){
     var ev=(SESS.event||"").trim(); SESS.divs=null;
-    if(!ev||ev==="Social"||ev==="Ladder Match"){ if(SESS.typeLocked){ SESS.type=""; SESS.typeLocked=false; } renderMake(); return; }
+    if(!ev||ev==="Social"||ev==="Competitive"||ev==="Ladder Match"){ if(SESS.typeLocked){ SESS.type=""; SESS.typeLocked=false; } renderMake(); return; }
     fetch(SBR("plat_padel_tournaments?select=divisions&club_id=eq."+W.PLAT.cid+"&name=eq."+encodeURIComponent(ev)+"&limit=1")).then(function(r){return r.json();}).then(function(rows){
       var d=rows&&rows[0]&&rows[0].divisions; if(typeof d==="string"){ var s=d.trim(); if(s.charAt(0)==="["){ try{ d=JSON.parse(s); }catch(e){ d=s.split(","); } } else d=s.split(","); }
       d=Array.isArray(d)?d.map(function(x){return String(x).trim();}).filter(Boolean):[];
