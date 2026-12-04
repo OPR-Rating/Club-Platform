@@ -3784,7 +3784,7 @@ const CLUB_NAME = _club.name;  // shown in the logo as "OPR · <name>"
     link.setAttribute('href', href);
   }catch(e){ /* install stays on the static manifest — no functional impact */ }
 })();
-const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT4 booking test b91 (nat3 n375) (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
+const OPR_VERSION = "OPR-DOUBLES v2026.09.03-56 · NAT4 booking test b95 (nat3 n375) (no voice) (of PLAT p117)";  // MANUAL PAIR CREATION REMOVED FROM ADMIN: Create a pair, Bulk create pairs and Re-derive all pairs are gone (they only made match-less ghost pairs, and Re-derive rewrote every stored initial club-wide). Pairs are born automatically at match entry. Current pairs list untouched; the underlying JS is left in place unreferenced, so no other code path changes. Includes v47 (set-score fix + double-tap guard) and all prior.
 // Explanation shown above the individual ladder. Open on load so it's read; collapsible
 // (state kept for the session) and scrolls away. Mechanics only — no outcome framing, so
 // members aren't nudged away from playing stronger opponents. Every clause maps to a real
@@ -10750,7 +10750,7 @@ async function clRemove(id, label){
      "Game scores not recorded for this match" when there are none, then Sets and Games beneath. display_t1
      and display_t2 are used when present, which is how handicap matches show their adjusted line-up. */
   /* b83: socials played on or after this day count a third (the server's SOCIAL_FROM — keep the two the same) */
-  W.__nhSocialFrom="2026-12-14";
+  W.__nhSocialFrom="2026-12-07";
   W.__nhIsSocial=function(m){ var e=String((m&&m.event)||"").trim().toLowerCase(); return e==="" || e==="social"; };
   W.__nhSocialThird=function(m){ return W.__nhIsSocial(m) && String((m&&m.match_date)||"")>=W.__nhSocialFrom; };
   function nhTypeTag(m){
@@ -12221,7 +12221,7 @@ W.mePair=function(name,col){
          rating he was registered with is `pool_seed` (1800 on every row, and the same as
          plat_individual_ratings.seed). The chart's "started" is the registration rating. */
       var seed=(p&&p.pool_seed!=null)?Math.round(p.pool_seed):((p&&p.seed_rating!=null)?Math.round(p.seed_rating):null);
-      var rk=meRank(me,all);
+      var rk=null; setTimeout(function(){ try{ if(W.nhStandDraw) W.nhStandDraw(me, all.people||[]); }catch(e){} },0);   /* b95: group + region standing, played people only */
       var homeId=Object.keys(st.boards).sort(function(a,b){ return st.boards[b]-st.boards[a]; })[0];
       /* n81: THE PAGE IS THE CLUB'S COLOUR, NOT A BOARD'S. Taking the colour of whichever board somebody had
          played at most meant the page changed colour under them — a group tonight, general play on Saturday —
@@ -12263,6 +12263,7 @@ W.mePair=function(name,col){
             var mine=ppl.filter(function(x){ return x.full_name===me; })[0]; if(!mine) return '';
             var g=String(mine.gender||"").toUpperCase().charAt(0), lady=(g==="F"||g==="L"); if(!lady && g!=="M") return '';
             var same=ppl.filter(function(x){ var h=String(x.gender||"").toUpperCase().charAt(0); return lady?(h==="F"||h==="L"):(h==="M"); });
+            return '';   /* b95: replaced by the group and region standing lines */
             var n=same.indexOf(mine)+1; if(n<1) return '';
             var t=n%100, sfx=(t>=11&&t<=13)?"th":({1:"st",2:"nd",3:"rd"}[n%10]||"th");
             return '<span style="background:'+(lady?"#ffe6f0":"#e3edff")+';color:'+(lady?"#a02166":"#2148a0")+'">'+n+sfx+' of '+same.length+(lady?' ladies':' men')+'</span>';
@@ -12279,6 +12280,7 @@ W.mePair=function(name,col){
         + '<span style="margin-left:auto;display:flex;gap:8px">'
         + (lvl?('<span style="display:inline-flex;flex-direction:column;align-items:center;border:1.5px solid '+col+';border-radius:12px;padding:4px 11px;color:'+col+'">'
                +'<b style="font-size:15px">'+lvl.toFixed(1)+'</b><span style="font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.85">level</span></span>'):'')
+        + '<span id="nhStandChip" data-me="'+esc(me)+'" data-col="'+col+'"></span>'   /* b95 */
         + (rk?('<span style="display:inline-flex;flex-direction:column;align-items:center;border:1.5px solid '+col+';border-radius:12px;padding:4px 11px;color:'+col+'">'
                +'<b style="font-size:15px">'+rk.rank+'<span style="font-weight:600;opacity:.8;font-size:11px"> / '+rk.of+'</span></b>'
                +'<span style="font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.85">rank</span></span>'):'')
@@ -13406,7 +13408,7 @@ W.mePair=function(name,col){
     var box=document.getElementById("recMembers"), cnt=document.getElementById("recCountM"); if(cnt) cnt.textContent=list.length;
     if(!box) return;
     var col=W.__recCol||"#6c3483";
-    var rank={}; ["M","F"].forEach(function(gd){ (W.__recMembers||[]).filter(function(y){ return y.p.gender===gd && y.p.current_rating!=null; })
+    var rank={}; ["M","F"].forEach(function(gd){ (W.__recMembers||[]).filter(function(y){ return y.p.gender===gd && y.p.current_rating!=null && y.g && y.g.club_id; })
       .slice().sort(function(a,b){ return b.p.current_rating-a.p.current_rating; }).forEach(function(y,i){ rank[y.p.full_name]=i+1; }); });
     var pill=function(txt,bg,fg,w){ return '<span style="display:inline-block;width:'+w+'px;text-align:center;padding:2px 0;border-radius:99px;font-size:10px;font-weight:800;background:'+bg+';color:'+fg+';margin-left:4px">'+esc(String(txt))+'</span>'; };
     box.innerHTML = list.length ? list.map(function(x){
@@ -13986,7 +13988,7 @@ W.nhOpenPair=function(name){
     setInterval(leapBrk, 900);
     W.__nhTsBuild=build;   /* for the test */
   })();
-  window.__nhBkAnon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqbWJudmlrcmRnbm9tamh0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzOTE0MzEsImV4cCI6MjEwMDk2NzQzMX0.vR8xlVFjV6jXW-pAclGjM74HqmWSKVpsacFjM-dCIJI"; window.__nhBkBuild="nat4 b91";
+  window.__nhBkAnon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqbWJudmlrcmRnbm9tamh0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzOTE0MzEsImV4cCI6MjEwMDk2NzQzMX0.vR8xlVFjV6jXW-pAclGjM74HqmWSKVpsacFjM-dCIJI"; window.__nhBkBuild="nat4 b95";
   /* ===================================================================================================
      COURT BOOKING (nat4 test copy, Manzini pilot, Andre 26 Oct). Started ONLY from the player's own My page: its
      "Court card" button becomes "Book a court", which asks "Where do you want to play?" — one tile per venue; a venue
@@ -14647,9 +14649,11 @@ W.nhOpenPair=function(name){
       document.head.appendChild(st);
       return scr;
     };
-    var OPTS=[["seasoned","Seasoned","You play regularly and hold your own against good players."],
-              ["intermediate","Intermediate","You play often and enjoy a good game."],
-              ["played","Played before","You have played a few times."],
+    /* b92 (Andre, 4 Dec): said in the player's own words and tied to the thirds of the club — which is what the starting
+       rating really is (the middle of the top / middle / bottom third of the register's players who have played) */
+    var OPTS=[["seasoned","Seasoned","I play hard, competitive matches and would expect to be in the top third of the club."],
+              ["intermediate","Intermediate","I control the ball, use the walls and the lob, and win points at the net. I would fit into the middle third of the club."],
+              ["played","Played before","I can keep a rally going. Walls, volleys and lobs are still coming along. I am not quite at intermediate level yet."],
               ["playtomic","I have a Playtomic level","Enter it and we start you at the matching OPR level."]];
     /* b91 (Andre, 4 Dec): "send this link to your phone / friend's phone to get the app" — a pill under the own-phone
        notice. The link opens the app on this region with New member already open (nm=1). Nothing is sent by the app itself:
@@ -18860,6 +18864,97 @@ W.nhOpenPair=function(name){
       if(Math.abs(h-cur)>1){ box.style.setProperty("max-height", h+"px", "important"); }
     }catch(e){} };
     setInterval(fitM, 400); try{ W.addEventListener("resize", fitM); }catch(e){} })();
+  /* ===================================================================================================
+     NAT4 b95 · GROUP STANDING + REGION STANDING ON A PLAYER'S PAGE (Andre, 4 Dec 2026).
+     The profile said "3rd of 82 men" (every man on the whole register, including people who have never played) while
+     the profiles list said (2). Andre's rule: a person takes no place in any ranking until the first match; the page
+     shows the standing in the GROUP first ("2nd of 22 players"), and below it the standing in the REGION.
+       - "has played" = the name is in at least one match (the rule the lists already use: n29, Member profiles);
+       - the group = the person's INITIAL group (the group of the first match - the pill the page already carries),
+         wherever the page is opened from; with no pill, the group played in most;
+       - the region = that group's region: the region's own board and all its groups;
+       - the register = every region that shares the register (Upper Highway, North Coast ... together);
+       - men and ladies are counted together; order is by rating (the person's one rating on the register);
+       - a person with no match has no rank chip and no standing lines; the rating is shown as before.
+     Display only: it reads matches, people and the group-to-region map. It writes nothing.
+     =================================================================================================== */
+  (function(){
+    var KEEP=60000, MEM=null, MEMAT=0, MEMPOOL=null;
+    function ord(n){ var t=n%100; return n+((t>=11&&t<=13)?"th":({1:"st",2:"nd",3:"rd"}[n%10]||"th")); }
+    function load(){
+      var P=W.PLAT.pool;
+      if(MEM && MEMPOOL===P && (Date.now()-MEMAT)<KEEP) return Promise.resolve(MEM);
+      var B=SBREST();
+      return Promise.all([
+        fetch(B+"plat_matches?pool_id=eq."+P+"&discipline=eq.padel&select=id,club_id,t1p1,t1p2,t2p1,t2p2&order=id.asc&limit=20000").then(J),
+        fetch(B+"nat_club_parent?select=group_id,club_id").then(J),
+        fetch(B+"plat_clubs?pool_id=eq."+P+"&select=id,name").then(J)
+      ]).then(function(r){
+        if(!Array.isArray(r[0])||!Array.isArray(r[1])||!Array.isArray(r[2])) return null;
+        var played={}, parent={}, name={}, used={};
+        r[0].forEach(function(m){ used[Number(m.club_id)]=1; [m.t1p1,m.t1p2,m.t2p1,m.t2p2].forEach(function(v){ halves(v).forEach(function(n){
+          if(!n) return; var p=played[n]=played[n]||{}; p[m.club_id]=(p[m.club_id]||0)+1; }); }); });
+        r[2].forEach(function(c){ name[Number(c.id)]=c.name; });
+        r[1].forEach(function(x){ if(name[Number(x.group_id)]!=null) parent[Number(x.group_id)]=Number(x.club_id); });
+        MEM={played:played,parent:parent,name:name,used:used}; MEMAT=Date.now(); MEMPOOL=P; return MEM;
+      }).catch(function(){ return null; });
+    }
+    /* the standing of `me` among the people who have played on any of `boards` */
+    function standing(me, people, D, boards){
+      var on={}; boards.forEach(function(b){ on[Number(b)]=1; });
+      var seen={}, field=[];
+      (people||[]).forEach(function(p){
+        if(!p || !p.full_name || seen[p.full_name]) return;
+        var pl=D.played[p.full_name]; if(!pl) return;
+        var here=false; Object.keys(pl).forEach(function(b){ if(on[Number(b)]) here=true; }); if(!here) return;
+        var r=(p.current_rating!=null)?p.current_rating:p.seed_rating; if(r==null) return;
+        seen[p.full_name]=1; field.push({n:p.full_name,r:+r});
+      });
+      field.sort(function(a,b){ return (b.r-a.r) || (a.n<b.n?-1:(a.n>b.n?1:0)); });
+      for(var i=0;i<field.length;i++) if(field[i].n===me) return {rank:i+1,of:field.length};
+      return null;
+    }
+    W.nhStandDraw=function(me, people){
+      load().then(function(D){
+        var chip=document.getElementById("nhStandChip"); if(!chip || !D) return;
+        if(chip.getAttribute("data-me")!==me) return;                 /* the page has moved on to somebody else */
+        var mine=D.played[me]; if(!mine) return;                      /* no match yet: no rank, no lines */
+        var isGroup=function(b){ return D.parent[Number(b)]!=null; };
+        /* Andre, 4 Dec: ALWAYS the person's INITIAL group - the pill the page already carries (the group of the first
+           match, nat_v_member_group -> W.__meGroup), wherever the page is opened from. Only when there is no pill does
+           it fall back to the group played in most. */
+        var home=Number(W.__meGroup||0), g=null;
+        if(home && isGroup(home) && mine[home]) g=home;
+        if(g==null){
+          var bs=Object.keys(mine).map(Number).sort(function(a,b){ return (mine[b]-mine[a]) || (a-b); });
+          g=bs.filter(isGroup)[0]; if(g==null) g=bs[0];
+        }
+        if(g==null) return;
+        var region=isGroup(g)?D.parent[g]:g;
+        var rb=[region]; Object.keys(D.parent).forEach(function(k){ if(D.parent[k]===region) rb.push(Number(k)); });
+        var sg=isGroup(g)?standing(me,people,D,[g]):null, sr=standing(me,people,D,rb);
+        var top=sg||sr; if(!top) return;
+        var col=chip.getAttribute("data-col")||"#6c3483";
+        chip.outerHTML='<span id="nhStandChip" data-me="'+esc(me)+'" data-col="'+esc(col)+'" style="display:inline-flex;flex-direction:column;align-items:center;border:1.5px solid '+col+';border-radius:12px;padding:4px 11px;color:'+col+'">'
+          +'<b style="font-size:15px">'+top.rank+'<span style="font-weight:600;opacity:.8;font-size:11px"> / '+top.of+'</span></b>'
+          +'<span style="font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.85">rank</span></span>';
+        var line=function(label, nm, s){ return '<div style="display:flex;align-items:baseline;gap:8px;padding:3px 0">'
+          +'<span style="flex:0 0 100px;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#8a8196">'+label+'</span>'
+          +'<span style="flex:1;min-width:0;font-size:13px;color:#3b3345;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm||"")+'</span>'
+          +'<b style="font-size:13.5px;color:'+col+';white-space:nowrap">'+ord(s.rank)+' of '+s.of+' player'+(s.of===1?'':'s')+'</b></div>'; };
+        /* b95 (Andre, 4 Dec): a third line - the whole register, every region that shares it */
+        var all3=standing(me,people,D,Object.keys(D.name).map(Number));
+        /* Andre, 4 Dec: the region line shows only once ANOTHER board of the region has matches - while one group is
+           the whole region it would only repeat the group line. The third line is called "Global ledger" - the words the records page already uses for the whole register (Andre, 4 Dec). */
+        var others=rb.filter(function(b){ return b!==g && D.used[b]; }).length;
+        var h=(sg?line("Group", D.name[g], sg):'')+((sr && (others>0 || !sg))?line("Region", D.name[region], sr):'')
+             +(all3?line("Global ledger", "", all3):'');
+        var old=document.getElementById("nhStandLines"); if(old&&old.parentNode) old.parentNode.removeChild(old);
+        var row=document.getElementById("nhStandChip"), card=row?row.closest(".brk"):null; if(!card || !h) return;
+        card.insertAdjacentHTML("afterend",'<div id="nhStandLines" class="brk" style="margin-top:8px;padding:8px 14px">'+h+'</div>');
+      });
+    };
+  })();
   /* n350: COLUMN NAMES THAT STAY PUT. Group Members gets Name · Rating · Level · Move · Rank in the frozen block with
      its search box (each name measured onto the pill beneath it); on Member profiles and List all members the names
      freeze under the search box instead of scrolling away. */
